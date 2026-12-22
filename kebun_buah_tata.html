@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Kebun Buah Tata - Sekolah Menengah</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js untuk kesan bunyi tanpa URL luaran -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- MediaPipe Hands CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <!-- Font Fredoka & Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            touch-action: none;
+            background-color: #0f172a;
+        }
+        .font-game {
+            font-family: 'Fredoka', cursive, sans-serif;
+        }
+        /* Paparan video cermin */
+        #webcam {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            object-fit: cover;
+            transform: scaleX(-1);
+            z-index: 1;
+            opacity: 0.45;
+            filter: contrast(1.1) saturate(1.2);
+        }
+        #gameCanvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 2;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(12px);
+            border: 2px solid rgba(255, 255, 255, 0.15);
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+        }
+        .btn-ninja {
+            background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+            box-shadow: 0 6px 0 #9a3412, 0 12px 20px rgba(234, 88, 12, 0.4);
+            transition: all 0.1s ease;
+        }
+        .btn-ninja:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #9a3412, 0 4px 10px rgba(234, 88, 12, 0.4);
+        }
+        @keyframes pulse-glow {
+            0%, 100% { transform: scale(1); filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.6)); }
+            50% { transform: scale(1.05); filter: drop-shadow(0 0 25px rgba(251, 191, 36, 0.9)); }
+        }
+        .animate-gift {
+            animation: pulse-glow 1.5s infinite;
+        }
+    </style>
+</head>
+<body class="text-white select-none">
+
+    <!-- Video Latar Kamera Web -->
+    <video id="webcam" autoplay playsinline muted></video>
+
+    <!-- Kanvas Permainan Utama -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- UI Lapisan Atas (HUD) -->
+    <div id="hud" class="fixed top-0 left-0 w-full p-4 z-10 flex flex-col gap-3 pointer-events-none hidden">
+        <div class="flex justify-between items-start w-full max-w-6xl mx-auto">
+            <!-- Skor & Nyawa -->
+            <div class="glass-panel rounded-2xl px-5 py-2.5 flex items-center gap-6">
+                <div>
+                    <p class="text-xs text-amber-300 uppercase font-bold tracking-wider">Skor</p>
+                    <p id="scoreDisplay" class="font-game text-3xl text-white">0</p>
+                </div>
+                <div class="h-8 w-px bg-white/20"></div>
+                <div>
+                    <p class="text-xs text-emerald-300 uppercase font-bold tracking-wider">Masa</p>
+                    <p id="timerDisplay" class="font-game text-3xl text-emerald-400">60</p>
+                </div>
+            </div>
+
+            <!-- Indikator Kamera / Kawalan -->
+            <div class="glass-panel rounded-2xl px-4 py-2 flex items-center gap-2">
+                <span id="handStatusDot" class="w-3 h-3 rounded-full bg-red-500 animate-pulse"></span>
+                <span id="handStatusText" class="text-xs font-semibold text-slate-200">Mencari Tangan...</span>
+            </div>
+
+            <!-- Nyawa -->
+            <div class="glass-panel rounded-2xl px-4 py-2.5 flex items-center gap-1.5" id="livesContainer">
+                <!-- Ikon Hati akan dijana oleh JS -->
+            </div>
+        </div>
+
+        <!-- Kotak Soalan -->
+        <div class="w-full max-w-3xl mx-auto mt-1">
+            <div class="glass-panel rounded-3xl px-6 py-4 text-center border-2 border-amber-400/50 shadow-2xl transform transition-all duration-300" id="questionBox">
+                <span id="questionCategory" class="inline-block px-3 py-0.5 rounded-full text-xs font-bold uppercase tracking-widest bg-amber-500/20 text-amber-300 border border-amber-400/40 mb-1">
+                    Morfologi
+                </span>
+                <h2 id="questionText" class="font-game text-2xl sm:text-3xl text-white drop-shadow-md">
+                    Sedia? Soalan akan muncul sebentar lagi...
+                </h2>
+            </div>
+        </div>
+    </div>
+
+    <!-- Skrin Utama (Mula) -->
+    <div id="startScreen" class="fixed inset-0 z-20 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+        <div class="glass-panel rounded-3xl p-8 max-w-lg w-full text-center border-amber-500/30">
+            <div class="text-6xl mb-3">🍉⚔️📚</div>
+            <h1 class="font-game text-4xl sm:text-5xl text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-orange-400 to-rose-400 mb-2">
+                Kebun Buah Tata
+            </h1>
+            <p class="text-slate-300 text-sm sm:text-base mb-6">
+                Edisi Sekolah Menengah • Kuasai <strong>Morfologi</strong> & <strong>Sintaksis</strong> dengan memotong buah jawapan yang betul menggunakan jari anda!
+            </p>
+
+            <div class="bg-slate-900/60 rounded-2xl p-4 mb-6 text-left text-xs sm:text-sm text-slate-300 space-y-2 border border-white/10">
+                <p>✋ <strong>Mod Kamera:</strong> Gerakkan jari telunjuk di depan kamera untuk memotong buah.</p>
+                <p>🖱️ <strong>Mod Sandaran:</strong> Anda juga boleh meleret menggunakan tetikus atau skrin sentuh.</p>
+                <p>🎯 <strong>Misi:</strong> Baca soalan di atas, kemudian potong <strong>buah yang betul sahaja!</strong></p>
+            </div>
+
+            <button id="startBtn" class="btn-ninja font-game text-2xl text-white px-10 py-4 rounded-2xl w-full cursor-pointer">
+                MULA BERMAIN
+            </button>
+            <p id="loadingCameraMsg" class="text-xs text-amber-300 mt-3 hidden">Memulakan enjin MediaPipe Hands...</p>
+        </div>
+    </div>
+
+    <!-- Skrin Penamat & Markah Tinggi (Skin Hadiah Terbuka) -->
+    <div id="endScreen" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md hidden">
+        <div class="glass-panel rounded-3xl p-8 max-w-md w-full text-center border-2 border-amber-400/50 relative overflow-hidden">
+            <!-- Animasi Hadiah Terbuka -->
+            <div class="text-7xl mb-2 animate-gift" id="giftIcon">🎁</div>
+            <h2 class="font-game text-3xl text-amber-300 mb-1" id="endTitle">Tahniah!</h2>
+            <p class="text-slate-300 text-sm mb-5" id="endSubtitle">Anda telah menamatkan cabaran Kebun Buah Tata.</p>
+
+            <div class="grid grid-cols-2 gap-3 mb-6">
+                <div class="bg-slate-900/70 rounded-2xl p-3 border border-white/10">
+                    <p class="text-xs text-slate-400 uppercase font-bold">Skor Akhir</p>
+                    <p id="finalScore" class="font-game text-3xl text-white">0</p>
+                </div>
+                <div class="bg-amber-500/20 rounded-2xl p-3 border border-amber-400/40">
+                    <p class="text-xs text-amber-300 uppercase font-bold">Markah Tinggi</p>
+                    <p id="highScoreDisplay" class="font-game text-3xl text-amber-300">0</p>
+                </div>
+            </div>
+
+            <div id="newRecordBadge" class="hidden mb-5 py-1.5 px-4 rounded-full bg-gradient-to-r from-amber-500 to-rose-500 text-white font-bold text-xs uppercase tracking-widest inline-block shadow-lg">
+                🏆 Rekod Baharu! Hadiah Terbuka!
+            </div>
+
+            <button id="restartBtn" class="btn-ninja font-game text-xl text-white px-8 py-3.5 rounded-2xl w-full cursor-pointer">
+                MAIN SEMULA
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * BANK SOALAN MORFOLOGI & SINTAKSIS (Sekolah Menengah)
+         */
+        const QUESTIONS = [
+            {
+                category: "Morfologi • Golongan Kata",
+                text: "Pilih KATA GANDA yang betul!",
+                options: [
+                    { text: "Kanak-kanak", correct: true },
+                    { text: "Berjalan", correct: false },
+                    { text: "Meja kayu", correct: false },
+                    { text: "Pemain", correct: false }
+                ]
+            },
+            {
+                category: "Morfologi • Pembentukan Kata",
+                text: "Potong buah KATA TERBITAN (berimbuhan)!",
+                options: [
+                    { text: "Menulis", correct: true },
+                    { text: "Tulis", correct: false },
+                    { text: "Buku-buku", correct: false },
+                    { text: "Tulis-menulis", correct: false }
+                ]
+            },
+            {
+                category: "Morfologi • Golongan Kata",
+                text: "Manakah KATA ADJEKTIF?",
+                options: [
+                    { text: "Pantas", correct: true },
+                    { text: "Berlari", correct: false },
+                    { text: "Sekolah", correct: false },
+                    { text: "Di sini", correct: false }
+                ]
+            },
+            {
+                category: "Morfologi • Struktur Kata",
+                text: "Pilih KATA MAJMUK yang tepat!",
+                options: [
+                    { text: "Guru besar", correct: true },
+                    { text: "Keguruan", correct: false },
+                    { text: "Tinggi-tinggi", correct: false },
+                    { text: "Membaca", correct: false }
+                ]
+            },
+            {
+                category: "Sintaksis • Jenis Ayat",
+                text: "Potong contoh AYAT PERINTAH!",
+                options: [
+                    { text: "Sila duduk.", correct: true },
+                    { text: "Dia tidur.", correct: false },
+                    { text: "Siapa itu?", correct: false },
+                    { text: "Wah, cantiknya!", correct: false }
+                ]
+            },
+            {
+                category: "Sintaksis • Jenis Ayat",
+                text: "Pilih AYAT TANYA yang betul!",
+                options: [
+                    { text: "Bila tiba?", correct: true },
+                    { text: "Jangan bising.", correct: false },
+                    { text: "Ali pelajar.", correct: false },
+                    { text: "Aduh, sakit!", correct: false }
+                ]
+            },
+            {
+                category: "Sintaksis • Susunan Ayat",
+                text: "Manakah AYAT SONGSANG?",
+                options: [
+                    { text: "Pergi ke pasar ibu.", correct: true },
+                    { text: "Ibu pergi ke pasar.", correct: false },
+                    { text: "Adik suka makan.", correct: false },
+                    { text: "Kucing itu tidur.", correct: false }
+                ]
+            },
+            {
+                category: "Sintaksis • Binaan Ayat",
+                text: "Pilih frasa POLA FN + FA!",
+                options: [
+                    { text: "Rumah itu besar", correct: true },
+                    { text: "Ayah membaca", correct: false },
+                    { text: "Ali ke kedai", correct: false },
+                    { text: "Kakak seorang guru", correct: false }
+                ]
+            },
+            {
+                category: "Morfologi • Kata Tugas",
+                text: "Pilih KATA SENDI NAMA!",
+                options: [
+                    { text: "Daripada", correct: true },
+                    { text: "Sangat", correct: false },
+                    { text: "Belajar", correct: false },
+                    { text: "Rumah", correct: false }
+                ]
+            },
+            {
+                category: "Morfologi • Kata Ganda",
+                text: "Pilih KATA GANDA BERENTAK!",
+                options: [
+                    { text: "Kuih-muih", correct: true },
+                    { text: "Mata-mata", correct: false },
+                    { text: "Lelaki", correct: false },
+                    { text: "Bola sepak", correct: false }
+                ]
+            }
+        ];
+
+        const FRUIT_TYPES = [
+            { emoji: "🍉", color: "#ef4444", radius: 48 },
+            { emoji: "🍍", color: "#f59e0b", radius: 48 },
+            { emoji: "🍊", color: "#f97316", radius: 45 },
+            { emoji: "🍎", color: "#dc2626", radius: 44 },
+            { emoji: "🥝", color: "#84cc16", radius: 44 },
+            { emoji: "🍇", color: "#a855f7", radius: 46 }
+        ];
+
+        /**
+         * SISTEM BUNYI (Tone.js)
+         */
+        let synth, sliceSynth;
+        function initAudio() {
+            if (!synth) {
+                Tone.start();
+                synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                sliceSynth = new Tone.NoiseSynth({
+                    noise: { type: 'white' },
+                    envelope: { attack: 0.005, decay: 0.08, sustain: 0 }
+                }).toDestination();
+            }
+        }
+        function playSliceSound() {
+            if (sliceSynth) sliceSynth.triggerAttackRelease("16n");
+        }
+        function playCorrectSound() {
+            if (synth) {
+                synth.triggerAttackRelease(["C5", "E5", "G5"], "8n");
+            }
+        }
+        function playWrongSound() {
+            if (synth) {
+                synth.triggerAttackRelease(["C3", "Bb2"], "4n");
+            }
+        }
+        function playGiftSound() {
+            if (synth) {
+                const now = Tone.now();
+                synth.triggerAttackRelease("C5", "8n", now);
+                synth.triggerAttackRelease("E5", "8n", now + 0.1);
+                synth.triggerAttackRelease("G5", "8n", now + 0.2);
+                synth.triggerAttackRelease("C6", "4n", now + 0.3);
+            }
+        }
+
+        /**
+         * PEMBOLEHUBAH PERMAINAN
+         */
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const videoElement = document.getElementById('webcam');
+
+        let width, height;
+        let gameState = 'menu'; // 'menu', 'playing', 'gameover'
+        let score = 0;
+        let timeLeft = 60;
+        let lives = 3;
+        let currentQuestionIndex = 0;
+        let shuffledQuestions = [];
+        let highScore = parseInt(localStorage.getItem('kebunBuahTataHighScore')) || 0;
+
+        let fruits = [];
+        let particles = [];
+        let floatingTexts = [];
+        let bladeTrail = [];
+        let timerInterval = null;
+        let spawnTimeout = null;
+        let lastPointer = null;
+        let isHandDetected = false;
+
+        function resizeCanvas() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        /**
+         * KAWALAN TETIKUS / SENTUHAN (SANDARAN)
+         */
+        function addBladePoint(x, y) {
+            if (gameState !== 'playing') return;
+            bladeTrail.push({ x, y, life: 1.0 });
+            if (bladeTrail.length > 15) bladeTrail.shift();
+
+            if (lastPointer) {
+                checkSlices(lastPointer.x, lastPointer.y, x, y);
+            }
+            lastPointer = { x, y };
+        }
+
+        let isMouseDown = false;
+        window.addEventListener('mousedown', (e) => { isMouseDown = true; lastPointer = { x: e.clientX, y: e.clientY }; });
+        window.addEventListener('mouseup', () => { isMouseDown = false; lastPointer = null; });
+        window.addEventListener('mousemove', (e) => {
+            if (isMouseDown) addBladePoint(e.clientX, e.clientY);
+        });
+
+        window.addEventListener('touchstart', (e) => {
+            const touch = e.touches[0];
+            lastPointer = { x: touch.clientX, y: touch.clientY };
+        }, { passive: true });
+        window.addEventListener('touchmove', (e) => {
+            const touch = e.touches[0];
+            addBladePoint(touch.clientX, touch.clientY);
+        }, { passive: true });
+        window.addEventListener('touchend', () => { lastPointer = null; });
+
+        /**
+         * INTEGRASI MEDIAPIPE HANDS
+         */
+        let handsCamera = null;
+        async function setupMediaPipe() {
+            const loadingMsg = document.getElementById('loadingCameraMsg');
+            const handDot = document.getElementById('handStatusDot');
+            const handText = document.getElementById('handStatusText');
+            loadingMsg.classList.remove('hidden');
+
+            try {
+                const hands = new Hands({
+                    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+                });
+                hands.setOptions({
+                    maxNumHands: 1,
+                    modelComplexity: 1,
+                    minDetectionConfidence: 0.65,
+                    minTrackingConfidence: 0.65
+                });
+
+                hands.onResults((results) => {
+                    if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                        isHandDetected = true;
+                        handDot.className = "w-3 h-3 rounded-full bg-emerald-400";
+                        handText.textContent = "Tangan Dikesan ✋";
+
+                        // Landmark 8 ialah hujung jari telunjuk
+                        const indexFinger = results.multiHandLandmarks[0][8];
+                        // Cerminkan koordinat X
+                        const x = (1 - indexFinger.x) * width;
+                        const y = indexFinger.y * height;
+                        addBladePoint(x, y);
+                    } else {
+                        isHandDetected = false;
+                        lastPointer = null;
+                        handDot.className = "w-3 h-3 rounded-full bg-amber-400 animate-pulse";
+                        handText.textContent = "Guna Jari / Tetikus";
+                    }
+                });
+
+                handsCamera = new Camera(videoElement, {
+                    onFrame: async () => {
+                        await hands.send({ image: videoElement });
+                    },
+                    width: 640,
+                    height: 480
+                });
+                await handsCamera.start();
+                loadingMsg.textContent = "Kamera sedia!";
+            } catch (err) {
+                console.warn("Kamera tidak dapat diakses, mod tetikus aktif:", err);
+                handDot.className = "w-3 h-3 rounded-full bg-slate-400";
+                handText.textContent = "Mod Tetikus / Sentuh";
+            }
+        }
+
+        /**
+         * LOGIK PERMAINAN
+         */
+        function updateLivesUI() {
+            const container = document.getElementById('livesContainer');
+            container.innerHTML = '';
+            for (let i = 0; i < 3; i++) {
+                const heart = document.createElement('span');
+                heart.className = 'text-2xl transition-transform duration-300';
+                heart.textContent = i < lives ? '❤️' : '🖤';
+                container.appendChild(heart);
+            }
+        }
+
+        function loadNextQuestion() {
+            if (currentQuestionIndex >= shuffledQuestions.length) {
+                shuffledQuestions = [...QUESTIONS].sort(() => Math.random() - 0.5);
+                currentQuestionIndex = 0;
+            }
+            const q = shuffledQuestions[currentQuestionIndex];
+            document.getElementById('questionCategory').textContent = q.category;
+            document.getElementById('questionText').textContent = q.text;
+
+            // Kesan animasi kotak soalan
+            const qBox = document.getElementById('questionBox');
+            qBox.classList.add('scale-105', 'border-amber-300');
+            setTimeout(() => qBox.classList.remove('scale-105', 'border-amber-300'), 300);
+
+            // Beri masa murid membaca soalan sebelum buah dibaling (1.5 saat)
+            clearTimeout(spawnTimeout);
+            spawnTimeout = setTimeout(() => {
+                if (gameState === 'playing') spawnFruitWave(q.options);
+            }, 1400);
+        }
+
+        function spawnFruitWave(options) {
+            const shuffledOpts = [...options].sort(() => Math.random() - 0.5);
+            const spacing = width / (shuffledOpts.length + 1);
+
+            shuffledOpts.forEach((opt, idx) => {
+                const fType = FRUIT_TYPES[Math.floor(Math.random() * FRUIT_TYPES.length)];
+                const startX = spacing * (idx + 1) + (Math.random() - 0.5) * 60;
+                const vx = (width / 2 - startX) * 0.004 + (Math.random() - 0.5) * 1.8;
+                const vy = -(Math.random() * 4 + 14.5 + (height / 160));
+
+                fruits.push({
+                    x: Math.max(80, Math.min(width - 80, startX)),
+                    y: height + 80 + idx * 35,
+                    vx: vx,
+                    vy: vy,
+                    gravity: 0.28,
+                    radius: fType.radius,
+                    emoji: fType.emoji,
+                    color: fType.color,
+                    text: opt.text,
+                    isCorrect: opt.correct,
+                    rotation: (Math.random() - 0.5) * 0.4,
+                    vRot: (Math.random() - 0.5) * 0.04,
+                    sliced: false
+                });
+            });
+        }
+
+        function createParticles(x, y, color, count = 18) {
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = Math.random() * 8 + 3;
+                particles.push({
+                    x, y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed - 2,
+                    gravity: 0.25,
+                    size: Math.random() * 7 + 4,
+                    color: color,
+                    life: 1.0
+                });
+            }
+        }
+
+        function addFloatingText(x, y, text, color) {
+            floatingTexts.push({ x, y, text, color, life: 1.0, vy: -2.2 });
+        }
+
+        function checkSlices(x1, y1, x2, y2) {
+            let roundCompleted = false;
+
+            for (let i = fruits.length - 1; i >= 0; i--) {
+                const f = fruits[i];
+                if (f.sliced) continue;
+
+                // Jarak titik tengah buah ke segmen garisan hirisan
+                const dist = Math.hypot(f.x - x2, f.y - y2);
+                if (dist < f.radius + 22) {
+                    f.sliced = true;
+                    playSliceSound();
+                    createParticles(f.x, f.y, f.color, 20);
+
+                    if (f.isCorrect) {
+                        score += 100 + Math.floor(timeLeft * 1.5);
+                        document.getElementById('scoreDisplay').textContent = score;
+                        playCorrectSound();
+                        addFloatingText(f.x, f.y, "BETUL! +💯", "#4ade80");
+                        createParticles(f.x, f.y, "#fde047", 25); // Percikan emas
+                        roundCompleted = true;
+                    } else {
+                        lives--;
+                        updateLivesUI();
+                        playWrongSound();
+                        addFloatingText(f.x, f.y, "SALAH! ❌", "#f87171");
+                        if (lives <= 0) {
+                            endGame();
+                            return;
+                        }
+                    }
+                    fruits.splice(i, 1);
+                }
+            }
+
+            if (roundCompleted && gameState === 'playing') {
+                // Bersihkan buah lain yang tinggal untuk pusingan baru
+                fruits = [];
+                currentQuestionIndex++;
+                setTimeout(() => {
+                    if (gameState === 'playing') loadNextQuestion();
+                }, 650);
+            }
+        }
+
+        function startGame() {
+            initAudio();
+            score = 0;
+            timeLeft = 60;
+            lives = 3;
+            fruits = [];
+            particles = [];
+            floatingTexts = [];
+            bladeTrail = [];
+            currentQuestionIndex = 0;
+            shuffledQuestions = [...QUESTIONS].sort(() => Math.random() - 0.5);
+
+            document.getElementById('scoreDisplay').textContent = score;
+            document.getElementById('timerDisplay').textContent = timeLeft;
+            updateLivesUI();
+
+            document.getElementById('startScreen').classList.add('hidden');
+            document.getElementById('endScreen').classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+
+            gameState = 'playing';
+            loadNextQuestion();
+
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                document.getElementById('timerDisplay').textContent = timeLeft;
+                if (timeLeft <= 0) {
+                    endGame();
+                }
+            }, 1000);
+        }
+
+        function endGame() {
+            gameState = 'gameover';
+            clearInterval(timerInterval);
+            clearTimeout(spawnTimeout);
+            playGiftSound();
+
+            const isNewRecord = score > highScore;
+            if (isNewRecord) {
+                highScore = score;
+                localStorage.setItem('kebunBuahTataHighScore', highScore);
+            }
+
+            document.getElementById('finalScore').textContent = score;
+            document.getElementById('highScoreDisplay').textContent = highScore;
+            document.getElementById('newRecordBadge').classList.toggle('hidden', !isNewRecord);
+            document.getElementById('giftIcon').textContent = isNewRecord ? '🎉🎁' : '🎁';
+            document.getElementById('endTitle').textContent = score >= 500 ? 'Hebat! Ninja Bahasa!' : 'Tahniah!';
+
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('endScreen').classList.remove('hidden');
+        }
+
+        /**
+         * GELUNG ANIMASI UTAMA
+         */
+        function gameLoop() {
+            ctx.clearRect(0, 0, width, height);
+
+            // 1. Lukis Jejak Pedang Ninja
+            if (bladeTrail.length > 1) {
+                ctx.save();
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                for (let i = 1; i < bladeTrail.length; i++) {
+                    const p1 = bladeTrail[i - 1];
+                    const p2 = bladeTrail[i];
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.strokeStyle = `rgba(255, 255, 255, ${p2.life})`;
+                    ctx.lineWidth = p2.life * 14;
+                    ctx.shadowBlur = 15;
+                    ctx.shadowColor = '#38bdf8';
+                    ctx.stroke();
+                    p2.life -= 0.08;
+                }
+                bladeTrail = bladeTrail.filter(p => p.life > 0);
+                ctx.restore();
+            }
+
+            // 2. Kemas kini & Lukis Buah
+            let activeFruits = 0;
+            for (let i = fruits.length - 1; i >= 0; i--) {
+                const f = fruits[i];
+                f.x += f.vx;
+                f.y += f.vy;
+                f.vy += f.gravity;
+                f.rotation += f.vRot;
+
+                ctx.save();
+                ctx.translate(f.x, f.y);
+                ctx.rotate(f.rotation);
+
+                // Bayang & Emoji Buah
+                ctx.font = `${f.radius * 2}px sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(f.emoji, 0, 0);
+
+                // Label Jawapan pada Buah
+                ctx.rotate(-f.rotation); // Teks kekal tegak supaya mudah dibaca
+                ctx.font = 'bold 18px "Fredoka", sans-serif';
+                const textWidth = ctx.measureText(f.text).width;
+                const padX = 14, padY = 8;
+
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+                ctx.beginPath();
+                ctx.roundRect(-textWidth / 2 - padX, -14 - padY / 2, textWidth + padX * 2, 32, 12);
+                ctx.fill();
+                ctx.strokeStyle = '#fbbf24';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(f.text, 0, 0);
+                ctx.restore();
+
+                if (f.y > height + 120) {
+                    fruits.splice(i, 1);
+                } else {
+                    activeFruits++;
+                }
+            }
+
+            // Jika semua buah jatuh tanpa dipotong jawapan betul, baling semula
+            if (gameState === 'playing' && fruits.length === 0 && !spawnTimeout) {
+                const q = shuffledQuestions[currentQuestionIndex];
+                if (q) spawnFruitWave(q.options);
+            }
+
+            // 3. Zarah Letupan Buah
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += p.gravity;
+                p.life -= 0.025;
+
+                ctx.globalAlpha = Math.max(0, p.life);
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+
+            // 4. Teks Terapung (+100 / SALAH)
+            for (let i = floatingTexts.length - 1; i >= 0; i--) {
+                const t = floatingTexts[i];
+                t.y += t.vy;
+                t.life -= 0.02;
+                ctx.globalAlpha = Math.max(0, t.life);
+                ctx.font = 'bold 28px "Fredoka", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = t.color;
+                ctx.shadowBlur = 8;
+                ctx.shadowColor = '#000';
+                ctx.fillText(t.text, t.x, t.y);
+                ctx.shadowBlur = 0;
+                ctx.globalAlpha = 1;
+
+                if (t.life <= 0) floatingTexts.splice(i, 1);
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Pengendali Butang
+        document.getElementById('startBtn').addEventListener('click', () => {
+            setupMediaPipe();
+            startGame();
+        });
+        document.getElementById('restartBtn').addEventListener('click', startGame);
+
+        // Mulakan gelung animasi apabila halaman siap dimuat
+        window.onload = function() {
+            gameLoop();
+        };
+    </script>
+</body>
+</html>
